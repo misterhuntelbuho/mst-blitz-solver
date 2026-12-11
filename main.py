@@ -6,10 +6,12 @@ $MAKEFUN_INPUT_DIR (or /input) and writes the total weight of a minimum
 spanning tree to $MAKEFUN_OUTPUT_DIR/<id>.out (or /output), or -1 when the
 graph is not connected.
 
-Method: Kruskal's algorithm. Edges are parsed in one pass, sorted by weight,
-and taken greedily with a union-find (path halving, union by size) until the
-tree holds n - 1 edges. Weights are exact Python integers, so totals past
-2^63 are written in full.
+Method: Kruskal's algorithm. Edges are parsed in one pass and packed into
+single integers (weight in the high bits, the two endpoints below it: the
+spec caps weights under 2^62 and vertices under 50,000, so 16 bits each is
+plenty), which sorts faster than tuples. Edges are taken greedily with a
+union-find (path halving, union by size) until the tree holds n - 1 edges.
+Weights are exact Python integers, so totals past 2^63 are written in full.
 """
 
 import os
@@ -27,14 +29,20 @@ def solve(data):
     if m < n - 1:
         return "-1"
     rest = nums[2:2 + 3 * m]
-    # Edges as (weight, u, v), sorted by weight.
-    edges = sorted(zip(rest[2::3], rest[0::3], rest[1::3]))
+    # Edges packed as single ints: weight << 32 | u << 16 | v. Sorting ints
+    # beats sorting (weight, u, v) tuples, and the weight falls back out
+    # with one shift when the edge is taken.
+    edges = [(w << 32) | (u << 16) | v
+             for u, v, w in zip(rest[0::3], rest[1::3], rest[2::3])]
+    edges.sort()
     parent = list(range(n))
     size = [1] * n
     total = 0
     taken = 0
     need = n - 1
-    for w, u, v in edges:
+    for e in edges:
+        u = (e >> 16) & 0xFFFF
+        v = e & 0xFFFF
         # find(u) with path halving
         ru = u
         while parent[ru] != ru:
@@ -49,7 +57,7 @@ def solve(data):
                 ru, rv = rv, ru
             parent[rv] = ru
             size[ru] += size[rv]
-            total += w
+            total += e >> 32
             taken += 1
             if taken == need:
                 return str(total)
